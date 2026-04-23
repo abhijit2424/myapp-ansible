@@ -1,0 +1,103 @@
+---
+# ============================================================
+# Ansible Playbook: Configure Web Servers
+#
+# ⚡ This playbook is triggered AUTOMATICALLY by Terraform.
+#    You do NOT need to run it manually.
+#
+# Terraform passes RDS connection details as --extra-vars:
+#   rds_endpoint, db_username, db_password, db_name
+#
+# If you ever want to run manually:
+#   ansible-playbook -i inventory.ini site.yml \
+#     --extra-vars "rds_endpoint=<RDS_HOST> db_username=admin db_password=pass db_name=myappdb"
+# ============================================================
+- name: Configure web servers
+  hosts: webservers
+  become: yes
+
+  # vars block intentionally left empty here.
+  # All 4 DB vars are injected by Terraform via --extra-vars at runtime.
+  # rds_endpoint, db_username, db_password, db_name are all available below.
+
+  tasks:
+
+    # ----------------------------------------------------------
+    # SYSTEM UPDATE
+    # ----------------------------------------------------------
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Upgrade all packages to latest
+      apt:
+        upgrade: dist
+
+    # ----------------------------------------------------------
+    # INSTALL APACHE + PHP + MYSQL CLIENT
+    # ----------------------------------------------------------
+    - name: Install Apache, PHP, and MySQL client
+      apt:
+        name:
+          - apache2
+          - php
+          - php-mysql
+          - php-cli
+          - mysql-client
+          - libapache2-mod-php
+        state: present
+
+    # ----------------------------------------------------------
+    # START AND ENABLE APACHE
+    # ----------------------------------------------------------
+    - name: Start Apache service
+      service:
+        name: apache2
+        state: started
+
+    - name: Enable Apache to auto-start on reboot
+      service:
+        name: apache2
+        enabled: yes
+
+    # ----------------------------------------------------------
+    # DEPLOY APP FILES
+    # ----------------------------------------------------------
+    - name: Create app directory
+      file:
+        path: /var/www/html/app
+        state: directory
+        owner: www-data
+        group: www-data
+        mode: '0755'
+
+    - name: Remove default Apache welcome page
+      file:
+        path: /var/www/html/index.html
+        state: absent
+
+    - name: Deploy db_config.php (uses rds_endpoint from Terraform)
+      template:
+        src: templates/db_config.php.j2
+        dest: /var/www/html/app/db_config.php
+        owner: www-data
+        group: www-data
+        mode: '0644'
+
+    - name: Deploy index.php
+      template:
+        src: templates/index.php.j2
+        dest: /var/www/html/index.php
+        owner: www-data
+        group: www-data
+        mode: '0644'
+
+    # ----------------------------------------------------------
+    # RESTART APACHE
+    # ----------------------------------------------------------
+    - name: Restart Apache to apply all changes
+      service:
+        name: apache2
+        state: restarted
+
